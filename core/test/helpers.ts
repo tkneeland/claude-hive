@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { fakeIo, out, type FakeIo } from "../src/io/fake.js";
 import { paths } from "../src/paths.js";
+import { USAGE_URL } from "../src/usage.js";
 
 export const HOME = "/home/me";
 export const P = paths(HOME);
@@ -43,6 +44,11 @@ export function world(files: Record<string, string> = {}): FakeIo {
       if (cmd.startsWith("rev-parse")) return out("abc1234def\n");
       return out("");
     })
+    // a signed-in Claude Code login, the usage endpoint and a calm machine (usage and pace, #333)
+    .on("security find-generic-password", out(claudeCreds()))
+    .on(`HTTP GET ${USAGE_URL}`, out(usageBody()))
+    .on("sysctl -n vm.loadavg", out("{ 1.10 1.20 1.30 }\n8\n60\n"))
+    .on("pmset -g therm", out("Note: No thermal warning level has been recorded\n"))
     .on("gh repo clone", (args) => {
       io.mkdirp(join(args[3]!, ".git"));
       return out("");
@@ -111,4 +117,18 @@ export function graphqlRepo(o: { mainState?: string | null; prs?: FakePr[]; issu
       },
     },
   };
+}
+
+/** Claude Code's stored login, as the keychain or .credentials.json holds it */
+export function claudeCreds(o: { token?: string; expiresAt?: number } = {}) {
+  return JSON.stringify({ claudeAiOauth: { accessToken: o.token ?? "sk-ant-oat-SECRET", refreshToken: "sk-ant-ort-REFRESH", expiresAt: o.expiresAt ?? Date.UTC(2026, 11, 5) } });
+}
+
+/** the usage endpoint's answer: utilization and resets_at as the endpoint writes them (ISO with fractions and an offset) */
+export function usageBody(o: { five?: number | null; week?: number | null; r5?: string | null; r7?: string | null } = {}) {
+  return JSON.stringify({
+    five_hour: { utilization: o.five === undefined ? 42.7 : o.five, resets_at: o.r5 === undefined ? "2026-12-04T14:00:00.123456+00:00" : o.r5 },
+    seven_day: { utilization: o.week === undefined ? 30 : o.week, resets_at: o.r7 === undefined ? "2026-12-08T09:00:00.5+00:00" : o.r7 },
+    seven_day_opus: null,
+  });
 }

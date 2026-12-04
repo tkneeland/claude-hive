@@ -8,6 +8,8 @@ import type { FakeIo } from "../src/io/fake.js";
 import { GhAs } from "../src/io/ghas.js";
 import { writeJson } from "../src/io/types.js";
 import type { Live } from "../src/resolve.js";
+import { pace, paceLimits, type UsageRead } from "../src/pace.js";
+import { ok } from "../src/result.js";
 import { BETWEEN_PASSES_MS, buildPrompt, markDone, readSession, runSessionLoop, sessionFiles, sessionLauncher, SHORT_PASS_MAX, type LoopOptions } from "../src/session.js";
 import { supervise } from "../src/supervise.js";
 import { HIVE, P, PROJ, hiveFiles, world } from "./helpers.js";
@@ -155,6 +157,18 @@ describe("session runner", () => {
     expect(tm).toContain("`hive pass-done x bob`");
     expect(tm).toContain("never use AskUserQuestion");
     expect(buildPrompt({ login: "alice", hive, live, doneCmd: "d", rules: RULES })).toContain("Your role this pass: developer");
+  });
+
+  it("#333: the max workers is pace's for this account, and each account line carries its usage words", () => {
+    const withAccounts: HiveConfig = { ...hive, accounts: { bob: { succession: 1, paused: false, maxWorkers: 2, limits: {} }, carol: { succession: 2, paused: false, maxWorkers: null, limits: {} } } };
+    const now = Date.UTC(2026, 11, 4, 12);
+    const usage = (u5: number, u7: number): UsageRead => ({ ok: true, error: null, snapshot: { at: now, fiveHour: { usedPct: u5, resetsAt: now + 150 * 60_000 }, weekly: { usedPct: u7, resetsAt: now + 96 * 3600_000 } } });
+    const entry = (u: UsageRead, maxWorkers: number) => ({ usage: u, pace: pace({ now, usage: u, limits: { ...paceLimits(undefined), maxWorkers }, ready: 1, throttle: ok(null) }) });
+    const tm = buildPrompt({ login: "bob", hive: withAccounts, live, doneCmd: "d", rules: RULES, usage: { bob: entry(usage(95, 33), 2) } });
+    // bob is at his 5-hour stop: no new workers, whatever accounts/bob.json says
+    expect(tm).toContain("Your max workers: 0.");
+    expect(tm).toContain("- bob: max workers 2; weekly headroom ~60%, at its 5-hour stop");
+    expect(tm).toContain("- carol: max workers 3; usage not reported yet (unknown)");
   });
 
   it("runs no pass without the plugin's rules or its guard, and says why", async () => {

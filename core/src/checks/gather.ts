@@ -12,6 +12,7 @@ import { err, ok, type Result } from "../result.js";
 import { readChildren } from "../supervise.js";
 import { trackerFor } from "../tracker.js";
 import { readSession, sessionFiles } from "../session.js";
+import { readUsage } from "../usage.js";
 import type { Facts, HiveFacts, ProjectFacts } from "./types.js";
 
 /** where Claude Hive releases are tagged */
@@ -86,5 +87,6 @@ export async function gatherFacts(
     aliveChildren: children.filter((c) => c.pid !== null && io.alive(c.pid)).map((c) => c.id),
     machineId: machine.ok ? machine.value.machineId : null,
     hives,
+    usage: machine.ok ? Object.fromEntries(machine.value.accounts.map((a) => [a.login, readUsage(io, p, a.login)])) : {},
   };
 }
