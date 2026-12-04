@@ -9,6 +9,7 @@ import type { ChildRecord } from "../supervise.js";
 import type { Live } from "../resolve.js";
 import type { ProjectSnapshot } from "../tracker.js";
 import type { SessionState } from "../session.js";
+import type { UsageRead } from "../pace.js";
 
 export type Status = "PASS" | "FAIL" | "UNKNOWN";
 
@@ -67,4 +68,6 @@ export interface Facts {
   aliveChildren: string[];
   machineId: string | null;
   hives: HiveFacts[];
+  /** per account on this machine: its usage snapshot (check A03) */
+  usage: Record<string, UsageRead>;
 }

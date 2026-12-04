@@ -3,6 +3,7 @@
 import { join } from "node:path";
 import { defaultBranch, gh, git, gitLine } from "../io/git.js";
 import { readJson, writeJson, type Io } from "../io/types.js";
+import { limitProblems } from "../pace.js";
 import type { Paths } from "../paths.js";
 import { err, ok, type Result } from "../result.js";
 import { parseAccount, parseHiveSettings, parseMachine, parseProjects, type AccountSettings, type HiveConfig, type MachineConfig } from "../shared/config.js";
@@ -78,8 +79,10 @@ export function loadHive(io: Io, p: Paths, hive: string): Result<HiveConfig> {
         const login = f.slice(0, -5);
         const raw = readJson(io, join(accDir, f));
         const a = raw.ok ? parseAccount(login, raw.value) : raw;
-        if (a.ok) accounts[login] = a.value;
-        else problems.push(a.error);
+        // the limit keys and ranges belong to pace (#333): an unknown key or a value out of range FAILs H03, never a default
+        const bad = a.ok ? limitProblems(a.value.limits, a.value.maxWorkers).map((x) => `accounts/${login}.json: ${x}`) : [];
+        if (a.ok && !bad.length) accounts[login] = a.value;
+        else problems.push(...(a.ok ? bad : [a.error]));
       }
   }
   if (problems.length || !settings.ok || !projects.ok) return err(problems.join("; "));
