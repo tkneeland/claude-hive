@@ -12,6 +12,7 @@ import {
   keychainServices,
   parseUsageBody,
   paceFor,
+  promptUsages,
   readUsage,
   refreshUsage,
   USAGE_REFRESH_MS,
@@ -245,5 +246,22 @@ describe("usage in the hub report and pace for an account", () => {
     const p = paceFor(io, P, cfg.value, "alice", null);
     expect(p).toMatchObject({ stop: "five-hour", maxWorkers: 0, floor: 0 });
     expect(p.explain).toContain("machine unknown: machine throttle never sampled");
+  });
+});
+
+describe("usage in the session prompt (#330's placeholders)", () => {
+  it("the session's own account always, others only with a snapshot on this machine", async () => {
+    const io = world(hiveFiles({ [`${P.config(HIVE)}/accounts/bob.json`]: JSON.stringify({ succession: 2 }) }));
+    const cfg = loadHive(io, P, HIVE);
+    if (!cfg.ok) throw new Error(cfg.error);
+    // no snapshot yet: alice's own pace is UNKNOWN (floor of one), never her configured max; bob is not listed
+    let u = promptUsages(io, P, cfg.value, "alice");
+    expect(Object.keys(u)).toEqual(["alice"]);
+    expect(u.alice!.pace).toMatchObject({ state: "UNKNOWN", why: "missing", maxWorkers: 1 });
+    await refreshUsage(io, P, ALICE);
+    await refreshUsage(io, P, { ...ALICE, login: "bob", claudeConfigDir: "~/.claude-bob" });
+    u = promptUsages(io, P, cfg.value, "alice");
+    expect(Object.keys(u).sort()).toEqual(["alice", "bob"]);
+    expect(u.bob!.usage.ok).toBe(true);
   });
 });

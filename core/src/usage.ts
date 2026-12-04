@@ -18,7 +18,7 @@ import { pace, paceLimits, readyCount, USAGE_STALE_MS, type Pace, type UsageRead
 import { err, ok, type Result } from "./result.js";
 import type { UsageSnapshot as ReportUsage } from "./shared/protocol.js";
 import { readThrottle } from "./throttle.js";
-import type { TrackerSnapshot } from "./tracker.js";
+import { readTracker, type TrackerSnapshot } from "./tracker.js";
 
 export const USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
 /** how often the daemon asks the endpoint; well inside USAGE_STALE_MS so one failed call does not make pace UNKNOWN */
@@ -27,6 +27,8 @@ export const USAGE_REFRESH_MS = 5 * 60_000;
 const NO_WINDOW_MS = 86_400_000;
 /** a snapshot stamped further ahead than this is from a broken clock, not fresh */
 export const USAGE_FUTURE_MS = 5 * 60_000;
+/** a tracker snapshot older than this gives no ready count (null, never its old number) */
+export const READY_FRESH_MS = 10 * 60_000;
 
 export interface UsageWindow {
   /** percent of the window used, whole numbers (floored); null when the endpoint gave none */
@@ -224,4 +226,21 @@ export function paceFor(io: Io, p: Paths, hive: HiveConfig, login: string, track
     // reserve accounts need their peers' usage, which reaches a machine only through the hub (not delivered yet)
     needed: null,
   });
+}
+
+/**
+ * Pace and usage for the session prompt (#330's placeholders): the session's own account always (no snapshot reads as
+ * UNKNOWN, never as the configured max), and every other account of the hive this machine has a snapshot for.
+ */
+export function promptUsages(io: Io, p: Paths, hive: HiveConfig, self: string): Record<string, { pace: Pace; usage: UsageRead }> {
+  // the daemon refreshes the tracker every few minutes; an older one says nothing about ready work now
+  const t = readTracker(io, p, hive.id);
+  const tracker = t && io.now() - t.fetchedAt < READY_FRESH_MS ? t : null;
+  const out: Record<string, { pace: Pace; usage: UsageRead }> = {};
+  for (const login of new Set([self, ...Object.keys(hive.accounts)])) {
+    const usage = readUsage(io, p, login);
+    if (login !== self && !usage.ok && usage.why === "missing") continue;
+    out[login] = { pace: paceFor(io, p, hive, login, tracker), usage };
+  }
+  return out;
 }
