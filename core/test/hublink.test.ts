@@ -9,6 +9,7 @@ import type { HiveConfig, MachineConfig } from "../src/shared/config.js";
 import type { LiveHive } from "../src/shared/protocol.js";
 import type { TickStatus } from "../src/daemon.js";
 import { ok, type Result } from "../src/result.js";
+import { usageFile } from "../src/usage.js";
 import { HIVE, P, world } from "./helpers.js";
 
 const OTHER = "acme/side-hive";
@@ -104,6 +105,15 @@ describe("hub link", () => {
       children: [{ id: "merger:x", kind: "merger", pid: 7, crashLoop: false }],
       checks: [{ id: "M01", scope: "machine", status: "PASS", detail: "" }],
     });
+  });
+
+  it("#333: the report carries the account's usage snapshot once the daemon has read one", async () => {
+    const { io, link, hub, configs, m } = setup();
+    writeJson(io, usageFile(P, "alice"), { version: 1, login: "alice", attemptedAt: 3, error: null, snapshot: { at: 3, fiveHour: { usedPct: 41, resetsAt: 9 }, weekly: { usedPct: 12, resetsAt: 9 } } });
+    await link.sync(m, configs);
+    link.report(status());
+    const r = hub.socks[0]!.sent.find((x) => x.type === "report") as { accounts: { usage: unknown }[] };
+    expect(r.accounts[0]!.usage).toEqual({ at: 3, fiveHour: 41, weekly: 12 });
   });
 
   it("a refused claim: the account is reported not live and the report is an error naming the other machine", async () => {

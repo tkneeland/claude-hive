@@ -15,6 +15,8 @@ import { errorText, type Result } from "./result.js";
 import { readChildren, stopAll, supervise } from "./supervise.js";
 import { processFires, type FireRecord } from "./notify.js";
 import type { UpgradeOutcome } from "./release.js";
+import { tickThrottle } from "./throttle.js";
+import { refreshUsage } from "./usage.js";
 
 export const TICK_MS = 60_000;
 
@@ -67,6 +69,16 @@ export async function tick(io: Io, p: Paths, o: TickOptions): Promise<TickStatus
     });
 
   if (machine.ok && !blocked) {
+    // usage snapshots and the machine throttle (#333): the daemon is their only producer; A03 and pace read them
+    for (const a of machine.value.accounts) {
+      const u = await refreshUsage(io, p, a);
+      if (!u.ok) extra.push({ id: "D05", scope: `account:${a.login}`, status: "FAIL", detail: u.error });
+      // a failed read keeps the last good numbers; A03 FAILs once they are 30 min old
+      else if (u.value.error && u.value.attempted) actions.push(`usage ${a.login}: ${u.value.error}`);
+    }
+    const thr = await tickThrottle(io, p);
+    if (!thr.ok) extra.push({ id: "D05", scope: "machine", status: "FAIL", detail: thr.error });
+    else if (thr.value.error) actions.push(`throttle: ${thr.value.error}`);
     const live = new Map<string, Live | null>();
     for (const id of servedHives(machine.value).keys()) {
       await syncConfig(io, p, id);

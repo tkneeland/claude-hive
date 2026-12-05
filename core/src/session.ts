@@ -17,6 +17,8 @@ import { readJson, writeJson, type Io } from "./io/types.js";
 import type { Paths } from "./paths.js";
 import { slugDir } from "./paths.js";
 import type { Launcher, Live } from "./resolve.js";
+import { DEFAULT_MAX_WORKERS, promptUsage, type Pace, type UsageRead } from "./pace.js";
+import { promptUsages } from "./usage.js";
 import { err, ok, type Result } from "./result.js";
 
 export const PASS_MAX_MS = 2 * 3600_000;
@@ -63,10 +65,17 @@ export interface PromptInput {
   doneCmd: string;
   /** the plugin's rules (core/plugin/rules/hive.md), which come first */
   rules: string;
+  /** pace and usage of the accounts this machine has snapshots for (#333); an account without one reads "not reported" */
+  usage?: Record<string, { pace: Pace; usage: UsageRead }>;
 }
 
-/** an account's worker cap when its accounts/<login>.json sets none (the old hive's default, rule 3) */
-export const DEFAULT_MAX_WORKERS = 3;
+/** an account's worker cap when its accounts/<login>.json sets none (the old hive's default, rule 3); pace owns it */
+export { DEFAULT_MAX_WORKERS };
+
+const usageWords = (i: PromptInput, login: string) => {
+  const u = i.usage?.[login];
+  return u ? promptUsage(u.pace, u.usage) : "usage not reported yet (unknown)";
+};
 
 /** the appended system prompt for one pass: the hive rules from the plugin, then this pass's context (spec section 9) */
 export function buildPrompt(i: PromptInput): string {
@@ -81,7 +90,7 @@ export function buildPrompt(i: PromptInput): string {
     .join("\n");
   const accounts = Object.entries(i.hive.accounts)
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([login, a]) => `- ${login}${a.paused ? ": paused (assign nothing)" : `: max workers ${a.maxWorkers ?? DEFAULT_MAX_WORKERS}`}; usage not reported yet (unknown)`)
+    .map(([login, a]) => `- ${login}${a.paused ? ": paused (assign nothing)" : `: max workers ${a.maxWorkers ?? DEFAULT_MAX_WORKERS}`}; ${usageWords(i, login)}`)
     .join("\n");
   return [
     i.rules.trim(),
@@ -89,7 +98,8 @@ export function buildPrompt(i: PromptInput): string {
     "# This pass",
     `You are the Claude Hive session for account ${i.login} in the hive "${i.hive.settings.name}" (config repo ${i.hive.id}). Your role this pass: ${role}.`,
     `You run headless and unattended: never use AskUserQuestion.`,
-    `Your max workers: ${me?.maxWorkers ?? DEFAULT_MAX_WORKERS}.`,
+    // pace's max workers for this account now (#333): 0 at a stop, 1 while AHEAD or UNKNOWN
+    `Your max workers: ${i.usage?.[i.login]?.pace.maxWorkers ?? me?.maxWorkers ?? DEFAULT_MAX_WORKERS}.`,
     `Projects, in priority order:\n${projects}`,
     `Accounts:\n${accounts || "- none listed in the config repo"}`,
     `Each project's main checkout is ./projects/<owner>__<repo>. Make every worktree under ./work/${i.login}/.`,
@@ -167,7 +177,7 @@ export async function runSessionLoop(io: Io, p: Paths, o: LoopOptions): Promise<
       continue;
     }
     const doneCmd = [...o.cliCmd, "pass-done", o.hive, o.login].map((x) => (/\s/.test(x) ? `"${x}"` : x)).join(" ");
-    const prompt = buildPrompt({ login: o.login, hive: cur.hive, live: cur.live, doneCmd, rules: plugin.value });
+    const prompt = buildPrompt({ login: o.login, hive: cur.hive, live: cur.live, doneCmd, rules: plugin.value, usage: promptUsages(io, p, cur.hive, o.login) });
     const fp0 = fingerprint(prompt);
     const wrote = io.writeFile(f.prompt, prompt);
     if (!wrote.ok) {
@@ -220,7 +230,7 @@ export async function runSessionLoop(io: Io, p: Paths, o: LoopOptions): Promise<
           const rulesNow = loadPlugin(io, o.pluginDir);
           if (now.why) why = `stopping: ${now.why}`;
           else if (!rulesNow.ok) why = `stopping: ${rulesNow.error}`;
-          else if (now.hive && fingerprint(buildPrompt({ login: o.login, hive: now.hive, live: now.live, doneCmd, rules: rulesNow.value })) !== fp0)
+          else if (now.hive && fingerprint(buildPrompt({ login: o.login, hive: now.hive, live: now.live, doneCmd, rules: rulesNow.value, usage: promptUsages(io, p, now.hive, o.login) })) !== fp0)
             why = "the hive's rules, config or role changed";
         }
         if (why) {

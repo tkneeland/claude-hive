@@ -1,6 +1,7 @@
 // The checks the foundation owns (spec section 8). Each is pure. Later modules add theirs to CHECKS.
 import { bootTargetMatches } from "../boot.js";
 import type { Result } from "../result.js";
+import { usageCheck } from "../usage.js";
 import type { CheckResult, Facts, HiveFacts, ProjectFacts, Status } from "./types.js";
 
 export const CONFIG_STALE_MS = 5 * 60_000;
@@ -190,7 +191,10 @@ const A04: HiveCheck = (f, h) =>
     return r("A04", scope, "PASS", s?.passStartedAt ? "in a pass" : (s?.idleWhy ?? "running"));
   });
 
-export const MACHINE_CHECKS: MachineCheck[] = [M01, M02, M03, M04, M05, M06, A06];
+/** A03 (#333): the usage snapshot is under 30 min old; missing or unreadable is UNKNOWN */
+const A03: MachineCheck = (f) => (f.machine.ok ? f.machine.value.accounts.map((a) => usageCheck(a.login, f.usage[a.login], f.now)) : []);
+
+export const MACHINE_CHECKS: MachineCheck[] = [M01, M02, M03, M04, M05, M06, A03, A06];
 export const HIVE_CHECKS: HiveCheck[] = [H01, H03, H04, A01, A04];
 export const PROJECT_CHECKS: ProjectCheck[] = [P01, P02, P03, A05, P06, P07];
 

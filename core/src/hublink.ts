@@ -17,6 +17,7 @@ import { servedHives, type Live } from "./resolve.js";
 import { err, errorText, ok, type Result } from "./result.js";
 import type { FireRecord } from "./notify.js";
 import type { TickStatus } from "./daemon.js";
+import { readUsage, usageReport } from "./usage.js";
 
 /** how long a new connection may take to open and have its claim answered before the tick goes on without it */
 export const CONNECT_WAIT_MS = 10_000;
@@ -200,7 +201,7 @@ export class HubLink {
         machineId: this.machineId,
         release: status.release,
         at: status.at,
-        accounts: [{ login: c.login, hives: c.hives, live: c.claim.state === "ok", usage: null }],
+        accounts: [{ login: c.login, hives: c.hives, live: c.claim.state === "ok", usage: usageReport(readUsage(this.io, this.p, c.login)) }],
         children: children.map((k) => ({ id: k.id, kind: k.kind, pid: k.pid, crashLoop: k.crashLoop })),
         checks: status.results.map((r) => ({ id: r.id, scope: r.scope, status: r.status, detail: r.detail })),
       };
